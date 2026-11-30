@@ -739,6 +739,11 @@ async function autoSortWindow(windowId, { force = false, offered = new Set() } =
     const message = buildAutoMessage(candidates, groupData);
     const sentUrls = new Map(candidates.map((t) => [t.id, t.url]));
     const response = await callAPI(settings.provider, settings, [], AUTO_PROMPT, message);
+    if (!force) {
+      // Turned off while the request was out (a slow local model, say): the answer is dropped.
+      const { autoSort } = await browser.storage.local.get(["autoSort"]);
+      if (!autoSort) return none;
+    }
     const answer = parseAutoAssignments(extractText(settings.provider, response), candidates.map((t) => t.id), groups.map((g) => g.id));
     const grouped = await applyAutoAssignments(windowId, answer, sentUrls);
     return { ran: true, grouped, remaining: all.length - candidates.length, error: null };

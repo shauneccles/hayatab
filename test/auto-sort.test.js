@@ -436,3 +436,25 @@ test("applying skips a tab that navigated to another page while the request was 
   await ctx.runAutoSort(1);
   assert.deepStrictEqual(calls.group, [{ tabIds: [2], groupId: 5, windowId: null }], "the recipe tab is now the inbox: left alone");
 });
+
+test("turning Auto-sort off while its request is out drops the answer", async () => {
+  const settings = { ...KEYED };
+  const { ctx, calls } = load({ tabs: [web(1, "a"), web(2, "b")], settings });
+  claudeAnswer(ctx, { assign: [{ tabId: 1, newGroup: "AB" }, { tabId: 2, newGroup: "AB" }], newGroups: [{ name: "AB", color: "red" }] });
+  const real = ctx.fetch;
+  ctx.fetch = async (u, i) => {
+    settings.autoSort = false; // the user unticks the box and saves meanwhile
+    return real(u, i);
+  };
+  await ctx.runAutoSort(1);
+  assert.strictEqual(calls.fetch.length, 1);
+  assert.deepStrictEqual(calls.group, []);
+});
+
+test("'Sort all now' applies its answer with Auto-sort off", async () => {
+  const { ctx, calls } = load({ tabs: [web(1, "a"), web(2, "b")], settings: { provider: "claude", apiKey_claude: "k" } });
+  claudeAnswer(ctx, { assign: [{ tabId: 1, newGroup: "AB" }, { tabId: 2, newGroup: "AB" }], newGroups: [{ name: "AB", color: "red" }] });
+  const r = plain(await ctx.sortAllWindowsNow());
+  assert.deepStrictEqual(calls.group, [{ tabIds: [1, 2], groupId: null, windowId: 1 }]);
+  assert.strictEqual(r.grouped, 2);
+});
