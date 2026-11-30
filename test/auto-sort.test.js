@@ -423,3 +423,16 @@ test("the 15 s gap counts from when a scheduled request starts, not from when it
   // bulk window 1 at 0 s; scheduled window 1 at 30 s, then bulk window 2 beside it in the chain; scheduled window 2 15 s on.
   assert.deepStrictEqual(at, [0, 30_000, 30_000, 45_000]);
 });
+
+test("applying skips a tab that navigated to another page while the request was out", async () => {
+  const tabs = [web(1, "Pasta recipe"), web(2, "Ramen recipe"), web(10, "Soup", { groupId: 5 })];
+  const { ctx, calls, state } = load({ tabs, groups: [{ id: 5, windowId: 1, title: "Cooking" }], settings: { ...KEYED } });
+  claudeAnswer(ctx, { assign: [{ tabId: 1, groupId: 5 }, { tabId: 2, groupId: 5 }], newGroups: [] });
+  const real = ctx.fetch;
+  ctx.fetch = async (u, i) => {
+    state.tabs[0] = { ...state.tabs[0], url: "https://mail.example.com/inbox", title: "Inbox" };
+    return real(u, i);
+  };
+  await ctx.runAutoSort(1);
+  assert.deepStrictEqual(calls.group, [{ tabIds: [2], groupId: 5, windowId: null }], "the recipe tab is now the inbox: left alone");
+});

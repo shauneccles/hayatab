@@ -679,10 +679,12 @@ function parseAutoAssignments(text, tabIds, groupIds) {
   };
 }
 
-// Applies an answer to the window as it is now: tabs closed, moved, grouped or pinned since the call are left alone.
-async function applyAutoAssignments(windowId, { join, create }) {
+// Applies an answer to the window as it is now: tabs closed, moved, grouped or pinned since the call are left alone, and so
+// is a tab whose URL is no longer the one sent (sentUrls: tab id -> URL), since the answer was about the page it left.
+async function applyAutoAssignments(windowId, { join, create }, sentUrls = null) {
   const tabs = await browser.tabs.query({ windowId });
-  const stillFree = new Set(tabs.filter((t) => isAutoCandidate(t, autoHandsOff)).map((t) => t.id));
+  const unchanged = (t) => !sentUrls || sentUrls.get(t.id) === t.url;
+  const stillFree = new Set(tabs.filter((t) => isAutoCandidate(t, autoHandsOff) && unchanged(t)).map((t) => t.id));
   const groups = new Set((await browser.tabGroups.query({ windowId })).map((g) => g.id));
   const free = (ids) => ids.filter((id) => stillFree.has(id));
   let grouped = 0;
@@ -735,9 +737,10 @@ async function autoSortWindow(windowId, { force = false, offered = new Set() } =
       sample: tabs.filter((t) => t.groupId === g.id).slice(0, AUTO_SAMPLE_TITLES).map((t) => (t.title || "").slice(0, 120)),
     }));
     const message = buildAutoMessage(candidates, groupData);
+    const sentUrls = new Map(candidates.map((t) => [t.id, t.url]));
     const response = await callAPI(settings.provider, settings, [], AUTO_PROMPT, message);
     const answer = parseAutoAssignments(extractText(settings.provider, response), candidates.map((t) => t.id), groups.map((g) => g.id));
-    const grouped = await applyAutoAssignments(windowId, answer);
+    const grouped = await applyAutoAssignments(windowId, answer, sentUrls);
     return { ran: true, grouped, remaining: all.length - candidates.length, error: null };
   }
 }
