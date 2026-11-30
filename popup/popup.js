@@ -9,6 +9,12 @@ const views = {
 
 let currentGroups = [];
 
+// "Sort all windows now" and Auto-sort's status line need native tab groups, absent on Firefox for Android.
+if (!browser.tabGroups) {
+  document.getElementById("btn-sort-all").style.display = "none";
+  document.getElementById("auto-status").style.display = "none";
+}
+
 function showView(name) {
   Object.values(views).forEach((v) => v.classList.add("hidden"));
   views[name]?.classList.remove("hidden");
