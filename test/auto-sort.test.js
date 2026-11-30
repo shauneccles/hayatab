@@ -371,3 +371,55 @@ test("scheduler: a load in a window already queued behind the gap restarts its q
   await clock.advance(30_000);
   assert.deepStrictEqual(runs, [[1, 4000], [2, 22_000]], "one run for window 2, after its last load");
 });
+
+test("a scheduled run in flight and 'Sort all now' never send at once", async () => {
+  const { ctx } = load({ tabs: [web(1, "a"), web(2, "b")], settings: { ...KEYED } });
+  claudeAnswer(ctx, { assign: [], newGroups: [] });
+  const clock = fakeClock();
+  let sent = 0, open = 0, most = 0, release;
+  const real = ctx.fetch;
+  ctx.fetch = async (u, i) => {
+    sent++; open++; most = Math.max(most, open);
+    if (sent === 1) await new Promise((r) => (release = r));
+    try { return await real(u, i); } finally { open--; }
+  };
+  const s = ctx.createAutoScheduler({ ...clock }); // the add-on's own run
+  s.note(1);
+  await clock.advance(4000);
+  assert.strictEqual(sent, 1, "the scheduled request is out");
+  const bulk = ctx.sortAllWindowsNow();
+  await clock.advance(1000);
+  assert.strictEqual(sent, 1, "'Sort all now' waits for it");
+  release();
+  await bulk;
+  assert.strictEqual(sent, 2);
+  assert.strictEqual(most, 1);
+});
+
+test("the 15 s gap counts from when a scheduled request starts, not from when it queued behind 'Sort all now'", async () => {
+  const windows = [{ id: 1, type: "normal", incognito: false }, { id: 2, type: "normal", incognito: false }];
+  const tabs = [web(1, "a"), web(2, "b"), web(3, "c", { windowId: 2 }), web(4, "d", { windowId: 2 })];
+  const { ctx } = load({ tabs, windows, settings: { ...KEYED } });
+  claudeAnswer(ctx, { assign: [], newGroups: [] });
+  const clock = fakeClock();
+  const at = [];
+  let release;
+  const real = ctx.fetch;
+  ctx.fetch = async (u, i) => {
+    at.push(clock.now());
+    if (at.length === 1) await new Promise((r) => (release = r)); // the bulk sort's first request takes 30 s
+    return real(u, i);
+  };
+  const s = ctx.createAutoScheduler({ ...clock });
+  const bulk = ctx.sortAllWindowsNow();
+  await flush();
+  s.note(1);
+  s.note(2);
+  await clock.advance(30_000);
+  release();
+  for (let i = 0; i < 5; i++) await flush();
+  await clock.advance(30_000);
+  await bulk;
+  // bulk window 1 at 0 s; scheduled window 1 at 30 s, then bulk window 2 beside it in the chain; scheduled window 2 15 s on.
+  assert.deepStrictEqual(at, [0, 30_000, 30_000, 45_000]);
+});

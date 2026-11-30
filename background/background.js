@@ -756,6 +756,7 @@ function runAutoSort(windowId, options = {}) {
 
 // A window's sort, its outcome kept for the popup's status line (autoSortStatus). Errors are caught here.
 async function runAutoSortNow(windowId, options) {
+  options.onStart?.(); // its turn in autoChain has come: the scheduler's gap counts from here
   const automatic = !options.force;
   if (automatic) {
     if (!autoDrain.has(windowId)) autoDrain.set(windowId, new Set());
@@ -815,8 +816,9 @@ async function queueStartupSort(scheduler = autoScheduler) {
   for (const id of await userWindowIds()) scheduler.note(id);
 }
 
-// Per-window debounce, one run in flight, runs at least minGapMs apart.
-function createAutoScheduler({ debounceMs = AUTO_DEBOUNCE_MS, minGapMs = AUTO_MIN_GAP_MS, now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id), run }) {
+// Per-window debounce, one run in flight, runs at least minGapMs apart. run(windowId, started) calls started() when its
+// request actually begins: a run can wait in autoChain behind "Sort all windows now", and the gap counts from then.
+function createAutoScheduler({ debounceMs = AUTO_DEBOUNCE_MS, minGapMs = AUTO_MIN_GAP_MS, now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id), run = (windowId, started) => runAutoSort(windowId, { onStart: started }) } = {}) {
   const timers = new Map();
   const queue = new Set();
   let inFlight = false;
@@ -834,7 +836,7 @@ function createAutoScheduler({ debounceMs = AUTO_DEBOUNCE_MS, minGapMs = AUTO_MI
     inFlight = true;
     lastRunAt = now();
     Promise.resolve()
-      .then(() => run(windowId))
+      .then(() => run(windowId, () => { lastRunAt = now(); }))
       .catch(() => {})
       .finally(() => { inFlight = false; pump(); });
   }
@@ -848,7 +850,7 @@ function createAutoScheduler({ debounceMs = AUTO_DEBOUNCE_MS, minGapMs = AUTO_MI
   };
 }
 
-var autoScheduler = createAutoScheduler({ run: runAutoSort });
+var autoScheduler = createAutoScheduler();
 
 browser.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   // A tab leaving a group: the user did it (auto-sort never ungroups), so it is theirs from now on.
