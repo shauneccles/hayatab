@@ -357,3 +357,17 @@ test("a second 'Sort all now' while one runs joins it instead of starting anothe
   assert.strictEqual(calls.fetch.length, 1);
   assert.deepStrictEqual(plain(a), plain(b));
 });
+
+test("scheduler: a load in a window already queued behind the gap restarts its quiet period", async () => {
+  const { ctx } = load();
+  const clock = fakeClock();
+  const runs = [];
+  const s = ctx.createAutoScheduler({ ...clock, run: async (w) => runs.push([w, clock.now()]) });
+  s.note(1);
+  await clock.advance(5000);
+  s.note(2); // queued at 9 s, behind the gap that ends at 19 s
+  await clock.advance(13_000);
+  s.note(2); // another load at 18 s: window 2 is quiet only from 22 s
+  await clock.advance(30_000);
+  assert.deepStrictEqual(runs, [[1, 4000], [2, 22_000]], "one run for window 2, after its last load");
+});

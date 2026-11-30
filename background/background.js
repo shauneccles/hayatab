@@ -840,6 +840,8 @@ function createAutoScheduler({ debounceMs = AUTO_DEBOUNCE_MS, minGapMs = AUTO_MI
   }
   return {
     note(windowId) {
+      // A load restarts the window's quiet period, even when it was already queued behind the gap or a run in flight.
+      queue.delete(windowId);
       if (timers.has(windowId)) clearTimer(timers.get(windowId));
       timers.set(windowId, setTimer(() => { timers.delete(windowId); queue.add(windowId); pump(); }, debounceMs));
     },
